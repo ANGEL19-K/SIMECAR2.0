@@ -680,15 +680,17 @@ export default function Historial() {
 
                 let observacion = "OK";
         // Detectamos si el registro es de almacén
-        const esAlmacen = reg.observaciones === "ALMACEN"; 
+        // Detectamos si es Almacén, Viaje o Logística
+               // Detectamos si el registro es especial (Almacén, Viaje o Logística)
+        const esEspecial = ["ALMACEN", "VIAJE", "LOGISTICA"].includes(reg.observaciones);
         
         if (esInasistenciaEquipo) {
            observacion = "INASISTENCIA";
            charla = chkEpp = chkPreUso = chkHerramientas = "";
            ptarAltura = ptarElectrico = atsEntel = atsUnificado = "";
-        } else if (esAlmacen) {
-           // Si es almacén, la observación es ALMACEN y no validamos si faltan docs
-           observacion = "ALMACEN";
+        } else if (esEspecial) {
+           // Si es especial, se pone el nombre exacto (ALMACEN, VIAJE o LOGISTICA)
+           observacion = reg.observaciones; 
         } else {
            // Lógica normal para el resto de equipos
            const docsRequeridos = esEntel 
@@ -1368,12 +1370,15 @@ export default function Historial() {
                   <label className="block text-sm font-medium mb-1">
                     Estado Especial
                   </label>
-                  <select
+                    <select
                     className="w-full p-2 border rounded text-sm"
-                    value={registroEditando?.observaciones === "ALMACEN" ? "ALMACEN" : ""}
+                    value={
+                      ["ALMACEN", "VIAJE", "LOGISTICA"].includes(registroEditando?.observaciones) 
+                        ? registroEditando.observaciones 
+                        : ""
+                    }
                     disabled={guardandoEdicion}
                     onChange={(e) => {
-                      // Actualizamos el estado local del registro en edición
                       setRegistroEditando((prev: any) => ({
                         ...prev,
                         observaciones: e.target.value
@@ -1382,6 +1387,8 @@ export default function Historial() {
                   >
                     <option value="">Normal / Operativo</option>
                     <option value="ALMACEN">Almacén</option>
+                    <option value="VIAJE">Viaje</option>
+                    <option value="LOGISTICA">Logística</option>
                     <option value="EQUIPO NO LABORÓ EL DÍA DE HOY">Inasistencia</option>
                   </select>
                 </div>
