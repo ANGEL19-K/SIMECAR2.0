@@ -180,8 +180,8 @@ export default function Dashboard() {
       // Limpiamos los campos
       setArchivos({}); 
       setFecha(""); 
-      setHoraEpp(""); // 👈 Limpiamos la hora
-      setestadoEspecial(false); // 👈 Limpiamos el almacén
+      setHoraEpp("");
+      setEstadoEspecial(""); 
       setProyectoSeleccionado(""); 
       setEquipoSeleccionado("");
       setEquipoNoLaboro(false); setNaAtsUnificado(false); setNaPermisoElectrico(false); 
