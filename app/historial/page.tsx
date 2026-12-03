@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import {
   BarChart,
   Bar,
@@ -52,6 +52,7 @@ export default function Historial() {
   const [editHora, setEditHora] = useState("");
   const [editOperador, setEditOperador] = useState("");
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
+  const [filtroMes, setFiltroMes] = useState("");
 
   const [archivosEdicion, setArchivosEdicion] = useState<
     Partial<Record<CampoDocumento, File>>
@@ -108,7 +109,6 @@ export default function Historial() {
       let asistencias: any[] = [];
       let usarCompatibilidad = false;
 
-      // Consultamos en bloques de 100 IDs para no exceder el límite de URL de Supabase
       for (let i = 0; i < idsRegistros.length; i += CHUNK_SIZE) {
         const bloqueIds = idsRegistros.slice(i, i + CHUNK_SIZE);
 
@@ -197,11 +197,10 @@ export default function Historial() {
           if (rol === "LEADER") return true;
           if (rol === "TECNICO") return false;
 
-          // Compatibilidad con registros creados antes de rol_registro.
           return Boolean(liderActualId && persona.trabajador_id === liderActualId);
         };
 
-        const leaders = personal
+                const leaders = personal
           .filter(esLeader)
           .map((p: any) => nombresPorId[p.trabajador_id])
           .filter(Boolean);
@@ -213,8 +212,8 @@ export default function Historial() {
 
         return {
           ...reg,
-          team_leader: leaders.join(", "),
-          tecnicos_registrados: tecnicos.join(", "),
+          team_leader: leaders.join(" | "),
+          tecnicos_registrados: tecnicos.join(" | "), 
         };
       });
 
@@ -380,6 +379,7 @@ export default function Historial() {
         fecha: editFecha,
         hora_epp: editHora || null,
         proyecto: editOperador,
+        observaciones: registroEditando.observaciones, 
       };
 
       const camposEspecificosActivos = new Set<CampoDocumento>(
@@ -622,89 +622,224 @@ export default function Historial() {
     );
   };
 
-  const exportarExcel = (tipo: "general" | "por_equipo") => {
+  const exportarExcel = async (tipo: "general" | "por_equipo") => {
+    if (!registros || registros.length === 0) {
+      return alert("No hay datos cargados para exportar. Espere un momento o recargue la página.");
+    }
+
     if (tipo === "por_equipo" && !filtroEquipo) {
       return alert("Seleccione una cuadrilla en el filtro.");
     }
 
-    let datosAExportar = registros;
+        // Usamos los registros que ya están filtrados por mes y cuadrilla en pantalla
+    let datosAExportar = registrosMostrados;
 
-    if (tipo === "por_equipo") {
-      datosAExportar = registros.filter((r) => r.equipo_id === filtroEquipo);
-
-      if (datosAExportar.length === 0) {
-        return alert("No existen registros operativos.");
-      }
+    if (datosAExportar.length === 0) {
+      return alert("No existen registros para los filtros seleccionados.");
     }
 
-    const datosMapeados = datosAExportar.map((reg) => ({
-      "Fecha Operativa": reg.fecha,
-      "Hora EPP": formatearHora(reg.hora_epp),
-      Operador: reg.proyecto,
-      Cuadrilla: reg.equipo?.nombre_team || "No Asignado",
-      "Team Leader": reg.team_leader || "Sin registro",
-      "Técnicos": reg.tecnicos_registrados || "Sin registro",
-      Asistencia:
-        reg.observaciones === "EQUIPO NO LABORÓ EL DÍA DE HOY"
-          ? "INASISTENCIA"
-          : "LABORÓ",
-      "Charla de 5 minutos": reg.registro_1_url ? "Entregado" : "Falta",
-      "Check list de EPP": reg.registro_2_url ? "Entregado" : "Falta",
-      "Check list de herramientas": reg.registro_3_url
-        ? "Entregado"
-        : "Falta",
-      "Check list pre uso Sist. Contra caídas": reg.registro_4_url
-        ? "Entregado"
-        : "Falta",
-      "Foto con EPPs": reg.foto_epp_url ? "Entregado" : "Falta",
-      "ATS Unificado (Claro/Inte/Bitel)":
-        reg.ats_unificado_url === "N/A"
-          ? "N/A"
-          : reg.ats_unificado_url
-          ? "Entregado"
-          : "Falta",
-      "Permiso de trabajo eléctrico (Entel)":
-        reg.permiso_electrico_url === "N/A"
-          ? "N/A"
-          : reg.permiso_electrico_url
-          ? "Entregado"
-          : "Falta",
-      "Permiso de trabajo de altura (Entel)":
-        reg.permiso_alturas_url === "N/A"
-          ? "N/A"
-          : reg.permiso_alturas_url
-          ? "Entregado"
-          : "Falta",
-      "ATS Entel":
-        reg.ats_entel_url === "N/A"
-          ? "N/A"
-          : reg.ats_entel_url
-          ? "Entregado"
-          : "Falta",
-    }));
+    // 1. Transformar los datos para separar a cada trabajador en una fila y ORDENARLOS
+    const filasExcel: any[] = [];
 
-    const hoja = XLSX.utils.json_to_sheet(datosMapeados);
-    const libro = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(libro, hoja, "Reporte Simecar");
+    datosAExportar.forEach((reg) => {
+      // Obtenemos la lista de personas
+      const leader = reg.team_leader || "";
+      const tecnicos = reg.tecnicos_registrados ? reg.tecnicos_registrados.split(" | ") : [];
 
-    const nombreEquipo =
-      tipo === "por_equipo"
-        ? equipos
-            .find((e) => e.id === filtroEquipo)
-            ?.nombre_team.replace(/\s/g, "_")
+      // El Team Leader siempre va primero, luego los técnicos
+      const personas = [leader, ...tecnicos].filter((p) => p && p.trim() !== "");
+
+      if (personas.length === 0) {
+        personas.push("Sin registro");
+      }
+
+      const esInasistenciaEquipo = reg.observaciones === "EQUIPO NO LABORÓ EL DÍA DE HOY";
+
+      personas.forEach((nombrePersona, index) => {
+        const checkToX = (url: any) => (url && url !== "N/A" ? "X" : "");
+
+        let esEntel = reg.proyecto === "Entel";
+        
+        let charla = checkToX(reg.registro_1_url);
+        let chkEpp = checkToX(reg.registro_2_url);
+        let chkPreUso = checkToX(reg.registro_3_url);
+        let chkHerramientas = checkToX(reg.registro_4_url);
+        
+        let ptarAltura = "";
+        let ptarElectrico = "";
+        let atsEntel = "";
+        let atsUnificado = "";
+
+        if (esEntel) {
+          ptarAltura = checkToX(reg.permiso_alturas_url);
+          ptarElectrico = checkToX(reg.permiso_electrico_url);
+          atsEntel = checkToX(reg.ats_entel_url);
+        } else {
+          atsUnificado = checkToX(reg.ats_unificado_url);
+        }
+
+                let observacion = "OK";
+        // Detectamos si el registro es de almacén
+        const esAlmacen = reg.observaciones === "ALMACEN"; 
+        
+        if (esInasistenciaEquipo) {
+           observacion = "INASISTENCIA";
+           charla = chkEpp = chkPreUso = chkHerramientas = "";
+           ptarAltura = ptarElectrico = atsEntel = atsUnificado = "";
+        } else if (esAlmacen) {
+           // Si es almacén, la observación es ALMACEN y no validamos si faltan docs
+           observacion = "ALMACEN";
+        } else {
+           // Lógica normal para el resto de equipos
+           const docsRequeridos = esEntel 
+             ? [reg.registro_1_url, reg.registro_2_url, reg.registro_3_url, reg.registro_4_url, reg.permiso_alturas_url, reg.permiso_electrico_url, reg.ats_entel_url]
+             : [reg.registro_1_url, reg.registro_2_url, reg.registro_3_url, reg.registro_4_url, reg.ats_unificado_url];
+           
+           const tieneFaltantes = docsRequeridos.some(url => !url || url === "");
+           if (tieneFaltantes) observacion = "INCOMPLETO";
+        }
+
+        const nombreTeam = reg.equipo?.nombre_team || "";
+
+        filasExcel.push({
+          _fechaReal: new Date(reg.fecha).getTime(), // Para ordenar
+          _teamNumero: parseInt(nombreTeam.replace(/\D/g, '')) || 0, // Para ordenar por team
+          _ordenPersona: index, // Para asegurar que el líder va primero
+          "APELLIDOS Y NOMBRES": nombrePersona,
+          "N° DE TEAM": nombreTeam,
+          "FECHA DE REPORTE": reg.fecha,
+          "HORA DE REPORTE": formatearHora(reg.hora_epp),
+          "CHARLA DE 5 MIN": charla,
+          "CHECK LIST EPP": chkEpp,
+          "CHECK LIST PRE USO": chkPreUso,
+          "CHECK LIST HERR": chkHerramientas,
+          "PTAR ALTURA": ptarAltura,
+          "PTAR ELECTRICO": ptarElectrico,
+          "ATS UNIFICADO": atsUnificado,
+          "ATS ENTEL": atsEntel,
+          "OBSERVACIÓN": observacion,
+        });
+      });
+    });
+
+    // 🔥 ORDENAMIENTO: Por Fecha (Ascendente) -> Team (Ascendente) -> Líder/Técnico
+    filasExcel.sort((a, b) => {
+      if (a._fechaReal !== b._fechaReal) {
+        return a._fechaReal - b._fechaReal;
+      }
+      if (a._teamNumero !== b._teamNumero) {
+        return a._teamNumero - b._teamNumero;
+      }
+      return a._ordenPersona - b._ordenPersona;
+    });
+
+    // 2. Crear el Excel
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet("Reporte Simecar");
+
+    // Quitamos el DNI de las cabeceras
+    const cabeceras = [
+      "APELLIDOS Y NOMBRES", "N° DE TEAM", "FECHA DE REPORTE", "HORA DE REPORTE", 
+      "CHARLA DE 5 MIN", "CHECK LIST EPP", "CHECK LIST PRE USO", "CHECK LIST HERR", 
+      "PTAR ALTURA", "PTAR ELECTRICO", "ATS UNIFICADO", "ATS ENTEL", "OBSERVACIÓN"
+    ];
+    
+    worksheet.addRow(cabeceras);
+
+    // Ajustamos los anchos (quitamos el del DNI)
+    worksheet.columns.forEach((col, i) => {
+      const anchos = [35, 12, 16, 16, 14, 14, 18, 16, 12, 14, 15, 12, 20];
+      col.width = anchos[i] || 15;
+    });
+
+    // Agregar filas (quitando el DNI)
+    filasExcel.forEach((fila) => {
+      worksheet.addRow([
+        fila["APELLIDOS Y NOMBRES"],
+        fila["N° DE TEAM"],
+        fila["FECHA DE REPORTE"],
+        fila["HORA DE REPORTE"],
+        fila["CHARLA DE 5 MIN"],
+        fila["CHECK LIST EPP"],
+        fila["CHECK LIST PRE USO"],
+        fila["CHECK LIST HERR"],
+        fila["PTAR ALTURA"],
+        fila["PTAR ELECTRICO"],
+        fila["ATS UNIFICADO"],
+        fila["ATS ENTEL"],
+        fila["OBSERVACIÓN"]
+      ]);
+    });
+
+    // 3. Aplicar Estilos (Colores y Bordes)
+    const headerRow = worksheet.getRow(1);
+    headerRow.eachCell((cell) => {
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFC6E0B4" }, 
+      };
+      cell.font = { bold: true, color: { argb: "FF000000" } };
+      cell.alignment = { vertical: "middle", horizontal: "center" };
+      cell.border = {
+        top: { style: "thin" }, left: { style: "thin" },
+        bottom: { style: "thin" }, right: { style: "thin" },
+      };
+    });
+
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber > 1) {
+        row.eachCell((cell) => {
+          cell.border = {
+            top: { style: "thin" }, left: { style: "thin" },
+            bottom: { style: "thin" }, right: { style: "thin" },
+          };
+          cell.alignment = { vertical: "middle", horizontal: "center" };
+        });
+
+        // Colorear OBSERVACIÓN (última columna - 13)
+                // Colorear OBSERVACIÓN (última columna - 13)
+        const obsCell = row.getCell(13); 
+        if (obsCell.value === "INCOMPLETO") {
+          obsCell.font = { color: { argb: "FFFF0000" }, bold: true }; // Rojo
+        } else if (obsCell.value === "OK") {
+          obsCell.font = { color: { argb: "FF008000" }, bold: true }; // Verde
+        } else if (obsCell.value === "INASISTENCIA") {
+          obsCell.font = { color: { argb: "FFFF0000" }, bold: true, italic: true }; // Rojo cursiva
+        } else if (obsCell.value === "ALMACEN") {
+          obsCell.font = { color: { argb: "FF0000FF" }, bold: true }; // Azul para Almacén
+        }
+      }
+    });
+
+    // 4. Descargar
+    const buffer = await workbook.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    const url = window.URL.createObjectURL(blob);
+    
+    const nombreEquipo = tipo === "por_equipo"
+        ? equipos.find((e) => e.id === filtroEquipo)?.nombre_team.replace(/\s/g, "_")
         : "General";
 
-    XLSX.writeFile(
-      libro,
-      `Simecar_Reporte_${nombreEquipo}_${
-        new Date().toISOString().split("T")[0]
-      }.xlsx`
-    );
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Simecar_Reporte_${nombreEquipo}_${new Date().toISOString().split("T")[0]}.xlsx`;
+    a.click();
+    window.URL.revokeObjectURL(url);
   };
 
-  const registrosMostrados = filtroEquipo
-    ? registros.filter((r) => r.equipo_id === filtroEquipo)
-    : registros;
+   const registrosMostrados = registros.filter((r) => {
+    // 1. Validamos el filtro por Cuadrilla (si hay uno seleccionado)
+    const cumpleEquipo = filtroEquipo ? r.equipo_id === filtroEquipo : true;
+    
+    // 2. Validamos el filtro por Mes
+    // Tu fecha viene en formato "YYYY-MM-DD" (ej. "2026-11-30"), así que cortamos el mes
+    const mesDelRegistro = r.fecha ? r.fecha.split("-")[1] : "";
+    const cumpleMes = filtroMes ? mesDelRegistro === filtroMes : true;
+
+    // Retornamos true solo si cumple ambos filtros
+    return cumpleEquipo && cumpleMes;
+  });
 
   const totalRegistros = registrosMostrados.length;
 
@@ -779,7 +914,7 @@ export default function Historial() {
                 </span>
               </p>
             </div>
-
+            </div>
             <a
               href="/"
               className="bg-slate-200 hover:bg-slate-300 px-4 py-2 rounded text-sm font-medium"
@@ -879,8 +1014,8 @@ export default function Historial() {
           </div>
         )}
 
-        <div className="bg-white p-5 rounded shadow-sm border mb-6 flex justify-between items-center">
-          <div className="flex items-center gap-3">
+                <div className="bg-white p-5 rounded shadow-sm border mb-6 flex justify-between items-center">
+          <div className="flex items-center gap-3 flex-wrap">
             <label className="text-sm font-semibold">Filtrar Cuadrilla:</label>
 
             <select
@@ -902,6 +1037,29 @@ export default function Historial() {
                   </option>
                 ))}
             </select>
+
+            {/* 👇 NUEVO SELECTOR DE MES 👇 */}
+            <label className="text-sm font-semibold ml-4">Filtrar por Mes:</label>
+            <select
+              className="p-2 border rounded text-sm focus:outline-none"
+              value={filtroMes}
+              onChange={(e) => setFiltroMes(e.target.value)}
+            >
+              <option value="">Todos los Meses</option>
+              <option value="01">Enero</option>
+              <option value="02">Febrero</option>
+              <option value="03">Marzo</option>
+              <option value="04">Abril</option>
+              <option value="05">Mayo</option>
+              <option value="06">Junio</option>
+              <option value="07">Julio</option>
+              <option value="08">Agosto</option>
+              <option value="09">Septiembre</option>
+              <option value="10">Octubre</option>
+              <option value="11">Noviembre</option>
+              <option value="12">Diciembre</option>
+            </select>
+            {/* 👆 FIN DEL NUEVO SELECTOR 👆 */}
           </div>
 
           <div className="flex gap-3">
@@ -920,7 +1078,6 @@ export default function Historial() {
             </button>
           </div>
         </div>
-
         {cargando ? (
           <div className="bg-white p-10 rounded text-center text-slate-500">
             Cargando base de datos...
@@ -1148,7 +1305,6 @@ export default function Historial() {
             </div>
           </div>
         )}
-      </div>
 
       {registroEditando && (
         <div className="fixed inset-0 bg-slate-900 bg-opacity-60 flex items-center justify-center z-50 p-4">
@@ -1164,7 +1320,7 @@ export default function Historial() {
             </div>
 
             <div className="p-6 overflow-y-auto">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
                 <div>
                   <label className="block text-sm font-medium mb-1">
                     Fecha Operativa
@@ -1206,6 +1362,27 @@ export default function Historial() {
                     <option value="Integratel">Integratel</option>
                     <option value="Bitel">Bitel</option>
                     <option value="Entel">Entel</option>
+                  </select>
+                </div>
+                                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Estado Especial
+                  </label>
+                  <select
+                    className="w-full p-2 border rounded text-sm"
+                    value={registroEditando?.observaciones === "ALMACEN" ? "ALMACEN" : ""}
+                    disabled={guardandoEdicion}
+                    onChange={(e) => {
+                      // Actualizamos el estado local del registro en edición
+                      setRegistroEditando((prev: any) => ({
+                        ...prev,
+                        observaciones: e.target.value
+                      }));
+                    }}
+                  >
+                    <option value="">Normal / Operativo</option>
+                    <option value="ALMACEN">Almacén</option>
+                    <option value="EQUIPO NO LABORÓ EL DÍA DE HOY">Inasistencia</option>
                   </select>
                 </div>
               </div>
