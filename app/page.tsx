@@ -20,7 +20,8 @@ export default function Dashboard() {
   const [tecnicosDelDia, setTecnicosDelDia] = useState<any[]>([]);
 
   const [fecha, setFecha] = useState("");
-  const [horaEpp, setHoraEpp] = useState("");
+  const [horaEpp, setHoraEpp] = useState(""); // 👈 NUEVO: Estado para la hora
+  const [esAlmacen, setEsAlmacen] = useState(false); // 👈 NUEVO: Estado para almacén
   const [archivos, setArchivos] = useState<any>({});
   const [guardando, setGuardando] = useState(false);
 
@@ -39,6 +40,7 @@ export default function Dashboard() {
 
   const [creandoTeam, setCreandoTeam] = useState(false);
   const [nuevoNombreTeam, setNuevoNombreTeam] = useState("");
+  const [filtroMes, setFiltroMes] = useState("");
 
   useEffect(() => {
     const sesion = localStorage.getItem("simecar_sesion");
@@ -64,25 +66,20 @@ export default function Dashboard() {
     setCorreo(""); setPassword("");
   };
 
-  // 👇 AQUÍ ESTÁ EL CAMBIO CLAVE 👇
   const cargarDatos = async () => {
-    // 1. Traemos los equipos igual que antes
     const { data: dataEquipos } = await supabase.from("equipos").select(`id, nombre_team, lider:trabajadoress!equipos_lider_id_fkey (id, nombres_apellidos, dni), equipo_tecnicos (tecnico:trabajadoress!equipo_tecnicos_tecnico_id_fkey (id, nombres_apellidos, dni))`);
     if (dataEquipos) setEquipos(dataEquipos);
     
-    // 2. Traemos a TODOS los trabajadores sin importar el cargo, y los ordenamos alfabéticamente
     const { data: dataTodosLosTrabajadores } = await supabase
       .from("trabajadoress")
       .select("id, nombres_apellidos, dni")
-      .order("nombres_apellidos", { ascending: true }); // Orden de la A a la Z
+      .order("nombres_apellidos", { ascending: true });
     
     if (dataTodosLosTrabajadores) {
-      // 3. Le pasamos exactamente la misma lista completa y ordenada a ambos selectores
       setTodosLosTecnicos(dataTodosLosTrabajadores);
       setTodosLosLideres(dataTodosLosTrabajadores);
     }
   };
-  // 👆 FIN DEL CAMBIO 👆
 
   useEffect(() => { if (usuarioActivo) cargarDatos(); }, [usuarioActivo]);
 
@@ -107,7 +104,6 @@ export default function Dashboard() {
     const { data, error } = await supabase.from("trabajadoress").insert([{ nombres_apellidos: nuevoNombre, dni: nuevoDni, cargo: "Tecnico" }]).select();
     if (!error && data) {
       setTodosLosTecnicos([...todosLosTecnicos, data[0]]);
-      // Agregamos esto para que el nuevo también aparezca en la lista de líderes si es necesario
       setTodosLosLideres([...todosLosLideres, data[0]]);
       setTecnicosDelDia([...tecnicosDelDia, { id: data[0].id, asistencia: "laboro" }]);
       setNuevoNombre(""); setNuevoDni(""); setCreandoNuevo(false);
@@ -132,8 +128,9 @@ export default function Dashboard() {
 
   const guardarRegistrosDelDia = async () => {
     if (!fecha || !proyectoSeleccionado || !equipoSeleccionado) return alert("Complete los campos obligatorios: Fecha, Operador y Team.");
-    if (!equipoNoLaboro && !liderDelDia) return alert("Debe asignar un Team Leader para este registro.");
-    if (!equipoNoLaboro && !archivos.fotoEpp) return alert("La evidencia fotográfica (EPP) es de carácter obligatorio.");
+    if (!equipoNoLaboro && !esAlmacen && !liderDelDia) return alert("Debe asignar un Team Leader para este registro.");
+    // Si no es inasistencia NI almacén, exigimos foto EPP
+    if (!equipoNoLaboro && !esAlmacen && !archivos.fotoEpp) return alert("La evidencia fotográfica (EPP) es de carácter obligatorio.");
 
     setGuardando(true);
     try {
@@ -150,13 +147,21 @@ export default function Dashboard() {
       }
 
       const { data: registroInsertado, error: errorBD } = await supabase.from("registros_diarios").insert([{
-        fecha: fecha, equipo_id: equipoSeleccionado, proyecto: proyectoSeleccionado, observaciones: equipoNoLaboro ? "EQUIPO NO LABORÓ EL DÍA DE HOY" : null,
-        registro_1_url: urlsSubidas.registro1 || null, registro_2_url: urlsSubidas.registro2 || null, registro_3_url: urlsSubidas.registro3 || null, registro_4_url: urlsSubidas.registro4 || null, foto_epp_url: urlsSubidas.fotoEpp || null,
+        fecha: fecha, 
+        hora_epp: horaEpp || null, // 👈 GUARDAMOS LA HORA
+        equipo_id: equipoSeleccionado, 
+        proyecto: proyectoSeleccionado, 
+        // 👈 GUARDAMOS "ALMACEN" SI SE SELECCIONÓ
+        observaciones: esAlmacen ? "ALMACEN" : (equipoNoLaboro ? "EQUIPO NO LABORÓ EL DÍA DE HOY" : null),
+        registro_1_url: urlsSubidas.registro1 || null, 
+        registro_2_url: urlsSubidas.registro2 || null, 
+        registro_3_url: urlsSubidas.registro3 || null, 
+        registro_4_url: urlsSubidas.registro4 || null, 
+        foto_epp_url: urlsSubidas.fotoEpp || null,
         ats_unificado_url: naAtsUnificado ? "N/A" : (urlsSubidas.atsUnificado || null),
         permiso_electrico_url: naPermisoElectrico ? "N/A" : (urlsSubidas.permisoElectrico || null),
         permiso_alturas_url: naPermisoAlturas ? "N/A" : (urlsSubidas.permisoAlturas || null),
         ats_entel_url: naAtsEntel ? "N/A" : (urlsSubidas.atsEntel || null),
-        hora_epp: equipoNoLaboro ? null : (horaEpp || null),
         registrado_por: usuarioActivo.correo
       }]).select().single();
 
@@ -164,32 +169,21 @@ export default function Dashboard() {
       const registroId = registroInsertado.id;
 
       let arrayAsistencia = [];
-      if (liderDelDia) {
-        arrayAsistencia.push({
-          registro_diario_id: registroId,
-          trabajador_id: liderDelDia,
-          asistio: equipoNoLaboro ? false : (liderAsistencia === "laboro"),
-          rol_registro: "LEADER"
-        });
-      }
-
-      tecnicosDelDia.forEach(t => {
-        if (t.id) {
-          arrayAsistencia.push({
-            registro_diario_id: registroId,
-            trabajador_id: t.id,
-            asistio: equipoNoLaboro ? false : (t.asistencia === "laboro"),
-            rol_registro: "TECNICO"
-          });
-        }
-      });
+      if (liderDelDia) arrayAsistencia.push({ registro_diario_id: registroId, trabajador_id: liderDelDia, asistio: equipoNoLaboro ? false : (liderAsistencia === "laboro") });
+      tecnicosDelDia.forEach(t => { if (t.id) arrayAsistencia.push({ registro_diario_id: registroId, trabajador_id: t.id, asistio: equipoNoLaboro ? false : (t.asistencia === "laboro") }); });
 
       const { error: errorAsistencia } = await supabase.from("asistencia_diaria").insert(arrayAsistencia);
       if (errorAsistencia) throw errorAsistencia;
 
       alert("Registro almacenado exitosamente en el servidor.");
       
-      setArchivos({}); setFecha(""); setHoraEpp(""); setProyectoSeleccionado(""); setEquipoSeleccionado("");
+      // Limpiamos los campos
+      setArchivos({}); 
+      setFecha(""); 
+      setHoraEpp(""); // 👈 Limpiamos la hora
+      setEsAlmacen(false); // 👈 Limpiamos el almacén
+      setProyectoSeleccionado(""); 
+      setEquipoSeleccionado("");
       setEquipoNoLaboro(false); setNaAtsUnificado(false); setNaPermisoElectrico(false); 
       setNaPermisoAlturas(false); setNaAtsEntel(false); setLiderDelDia("");
       
@@ -322,27 +316,40 @@ export default function Dashboard() {
                     ))}
                   </div>
                 </div>
+              </div>
 
-                {!equipoNoLaboro && (
-                  <div className="mt-4 p-4 bg-blue-50 border border-blue-200 rounded shadow-sm">
-                    <label className="block text-xs font-bold text-blue-900 uppercase mb-2">
-                      Hora de la evidencia EPP
-                    </label>
-                    <div className="flex flex-col md:flex-row md:items-center gap-3">
+              {/* 👇 NUEVOS CAMPOS: HORA Y ESTADO ESPECIAL 👇 */}
+              {!equipoNoLaboro && (
+                <div className="mt-8 mb-6 p-5 bg-slate-50 border border-slate-200 rounded">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-bold text-slate-700 mb-2">
+                        HORA DE LA EVIDENCIA EPP
+                      </label>
                       <input
                         type="time"
-                        step="60"
-                        className="w-full md:w-48 p-2.5 border border-blue-300 rounded text-sm bg-white focus:outline-none focus:border-blue-600"
+                        className="w-full p-2.5 border border-slate-300 rounded text-sm focus:outline-none focus:border-blue-500"
                         value={horaEpp}
                         onChange={(e) => setHoraEpp(e.target.value)}
                       />
-                      <p className="text-xs text-slate-600">
-                        Ingrese manualmente la hora que corresponde a la foto EPP. No se toma la hora de subida.
-                      </p>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-bold text-slate-700 mb-2">
+                        ESTADO ESPECIAL
+                      </label>
+                      <select
+                        className="w-full p-2.5 border border-slate-300 rounded text-sm focus:outline-none focus:border-blue-500"
+                        value={esAlmacen ? "ALMACEN" : ""}
+                        onChange={(e) => setEsAlmacen(e.target.value === "ALMACEN")}
+                      >
+                        <option value="">Normal / Operativo</option>
+                        <option value="ALMACEN">Almacén (Exime documentos)</option>
+                      </select>
                     </div>
                   </div>
-                )}
-              </div>
+                </div>
+              )}
+              {/* 👆 FIN DE NUEVOS CAMPOS 👆 */}
 
               {!equipoNoLaboro ? (
                 <div className="mt-8">
@@ -356,10 +363,10 @@ export default function Dashboard() {
                         <input type="file" className="text-sm w-full text-slate-600 file:mr-4 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-slate-100" onChange={(e) => manejarArchivo(doc.key, e.target.files?.[0])} />
                       </div>
                     ))}
-                    <div className="bg-white p-4 rounded border border-blue-200 shadow-sm md:col-span-2 border-l-4 border-l-blue-600">
-                      <label className="block text-sm font-medium text-slate-900 mb-2">Foto con EPPs (Equipo)</label>
-                      <input type="file" accept="image/*" className="text-sm w-full text-slate-600 file:mr-4 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 text-blue-700" onChange={(e) => manejarArchivo("fotoEpp", e.target.files?.[0])} />
-                    </div>
+                    <div className="bg-white p-4 rounded border shadow-sm md:col-span-2 border-l-4 border-blue-200 border-l-blue-600">
+  <label className="block text-sm font-medium text-slate-900 mb-2">Foto con EPPs (Equipo)</label>
+  <input type="file" accept="image/*" className="text-sm w-full text-slate-600 file:mr-4 file:py-1 file:px-3 file:rounded file:border-0 file:text-xs file:font-medium file:bg-blue-50 text-blue-700" onChange={(e) => manejarArchivo("fotoEpp", e.target.files?.[0])} />
+</div>
                   </div>
 
                   {(proyectoSeleccionado === "Claro" || proyectoSeleccionado === "Integratel" || proyectoSeleccionado === "Bitel") && (
