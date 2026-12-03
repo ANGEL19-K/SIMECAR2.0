@@ -20,8 +20,8 @@ export default function Dashboard() {
   const [tecnicosDelDia, setTecnicosDelDia] = useState<any[]>([]);
 
   const [fecha, setFecha] = useState("");
-  const [horaEpp, setHoraEpp] = useState(""); // 👈 NUEVO: Estado para la hora
-  const [esAlmacen, setEsAlmacen] = useState(false); // 👈 NUEVO: Estado para almacén
+  const [horaEpp, setHoraEpp] = useState("");
+  const [estadoEspecial, setEstadoEspecial] = useState(""); 
   const [archivos, setArchivos] = useState<any>({});
   const [guardando, setGuardando] = useState(false);
 
@@ -128,9 +128,9 @@ export default function Dashboard() {
 
   const guardarRegistrosDelDia = async () => {
     if (!fecha || !proyectoSeleccionado || !equipoSeleccionado) return alert("Complete los campos obligatorios: Fecha, Operador y Team.");
-    if (!equipoNoLaboro && !esAlmacen && !liderDelDia) return alert("Debe asignar un Team Leader para este registro.");
+    if (!equipoNoLaboro && !estadoEspecial && !liderDelDia) return alert("Debe asignar un Team Leader para este registro.");
     // Si no es inasistencia NI almacén, exigimos foto EPP
-    if (!equipoNoLaboro && !esAlmacen && !archivos.fotoEpp) return alert("La evidencia fotográfica (EPP) es de carácter obligatorio.");
+    if (!equipoNoLaboro && !estadoEspecial && !archivos.fotoEpp) return alert("La evidencia fotográfica (EPP) es de carácter obligatorio.");
 
     setGuardando(true);
     try {
@@ -152,7 +152,7 @@ export default function Dashboard() {
         equipo_id: equipoSeleccionado, 
         proyecto: proyectoSeleccionado, 
         // 👈 GUARDAMOS "ALMACEN" SI SE SELECCIONÓ
-        observaciones: esAlmacen ? "ALMACEN" : (equipoNoLaboro ? "EQUIPO NO LABORÓ EL DÍA DE HOY" : null),
+        observaciones: estadoEspecial ? estadoEspecial : (equipoNoLaboro ? "EQUIPO NO LABORÓ EL DÍA DE HOY" : null),
         registro_1_url: urlsSubidas.registro1 || null, 
         registro_2_url: urlsSubidas.registro2 || null, 
         registro_3_url: urlsSubidas.registro3 || null, 
@@ -181,7 +181,7 @@ export default function Dashboard() {
       setArchivos({}); 
       setFecha(""); 
       setHoraEpp(""); // 👈 Limpiamos la hora
-      setEsAlmacen(false); // 👈 Limpiamos el almacén
+      setestadoEspecial(false); // 👈 Limpiamos el almacén
       setProyectoSeleccionado(""); 
       setEquipoSeleccionado("");
       setEquipoNoLaboro(false); setNaAtsUnificado(false); setNaPermisoElectrico(false); 
@@ -339,11 +339,11 @@ export default function Dashboard() {
                       </label>
                       <select
                         className="w-full p-2.5 border border-slate-300 rounded text-sm focus:outline-none focus:border-blue-500"
-                        value={esAlmacen ? "ALMACEN" : ""}
-                        onChange={(e) => setEsAlmacen(e.target.value === "ALMACEN")}
+                        value={estadoEspecial}
+                        onChange={(e) => setEstadoEspecial(e.target.value)}
                       >
                         <option value="">Normal / Operativo</option>
-                        <option value="ALMACEN">Almacén (Exime documentos)</option>
+                        <option value="ALMACEN">Almacén</option>
                         <option value="VIAJE">Viaje</option>
                         <option value="LOGISTICA">Logística</option>
                       </select>
