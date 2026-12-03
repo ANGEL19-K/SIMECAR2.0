@@ -344,6 +344,8 @@ export default function Dashboard() {
                       >
                         <option value="">Normal / Operativo</option>
                         <option value="ALMACEN">Almacén (Exime documentos)</option>
+                        <option value="VIAJE">Viaje</option>
+                        <option value="LOGISTICA">Logística</option>
                       </select>
                     </div>
                   </div>
