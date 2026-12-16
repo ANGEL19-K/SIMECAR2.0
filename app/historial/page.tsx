@@ -743,7 +743,7 @@ export default function Historial() {
     const cabeceras = [
       "APELLIDOS Y NOMBRES", "N° DE TEAM", "FECHA DE REPORTE", "HORA DE REPORTE", 
       "CHARLA DE 5 MIN", "CHECK LIST EPP", "CHECK LIST PRE USO", "CHECK LIST HERR", 
-      "PTAR ALTURA", "PTAR ELECTRICO", "ATS UNIFICADO", "ATS ENTEL", "OBSERVACIÓN"
+      "PTAR ALTURA", "PTAR ELECTRICO", "ATS ENTEL", "ATS UNIFICADO", "OBSERVACIÓN"
     ];
     
     worksheet.addRow(cabeceras);
@@ -767,8 +767,8 @@ export default function Historial() {
         fila["CHECK LIST HERR"],
         fila["PTAR ALTURA"],
         fila["PTAR ELECTRICO"],
-        fila["ATS UNIFICADO"],
         fila["ATS ENTEL"],
+        fila["ATS UNIFICADO"],
         fila["OBSERVACIÓN"]
       ]);
     });
