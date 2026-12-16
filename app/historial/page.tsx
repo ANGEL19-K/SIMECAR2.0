@@ -662,8 +662,8 @@ export default function Historial() {
         
         let charla = checkToX(reg.registro_1_url);
         let chkEpp = checkToX(reg.registro_2_url);
-        let chkPreUso = checkToX(reg.registro_3_url);
-        let chkHerramientas = checkToX(reg.registro_4_url);
+        let chkPreUso = checkToX(reg.registro_4_url);
+        let chkHerramientas = checkToX(reg.registro_3_url);
         
         let ptarAltura = "";
         let ptarElectrico = "";
